@@ -1,0 +1,97 @@
+<launch>
+  <!-- kino_replan.launch + simulator.xml of plan_manage without RViz and odom_visualization.
+       planning_type 0: proposed planner; 1: the authors' implementation of Fan's planner. -->
+  <arg name="planning_type" default="0"/>
+  <arg name="max_vel" default="3.0"/>
+  <arg name="max_acc" default="4.0"/>
+  <arg name="p_num" default="80"/>
+  <arg name="map_size_z" default="3.0"/>
+  <arg name="init_x" default="-8.0"/>
+  <!-- true: the planner reads the whole true map (no GPU); false: depth images, as in the paper -->
+  <arg name="global_sensing" default="false"/>
+  <!-- the upstream values of b95ee31; the first release (May 2022) had 0.005 and 0.3 -->
+  <arg name="lambda6" default="0.0001"/>
+  <arg name="resolution_astar" default="0.2"/>
+  <arg name="odom" value="visual_slam/odom"/>
+
+  <include file="$(find plan_manage)/launch/kino_algorithm.xml">
+    <arg name="map_size_x_" value="20.0"/>
+    <arg name="map_size_y_" value="20.0"/>
+    <arg name="map_size_z_" value="$(arg map_size_z)"/>
+    <arg name="odometry_topic" value="$(arg odom)"/>
+    <arg name="camera_pose_topic" value="/pcl_render_node/camera_pose"/>
+    <arg name="depth_topic" value="/pcl_render_node/depth"/>
+    <arg name="cloud_topic" value="/map_generator/global_cloud"/>
+    <arg name="cx" value="321.04638671875"/>
+    <arg name="cy" value="243.44969177246094"/>
+    <arg name="fx" value="387.229248046875"/>
+    <arg name="fy" value="387.229248046875"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+    <arg name="flight_type" value="1"/>
+    <arg name="point_num" value="0"/>
+    <arg name="point0_x" value="0"/> <arg name="point0_y" value="0"/> <arg name="point0_z" value="0"/>
+    <arg name="point1_x" value="0"/> <arg name="point1_y" value="0"/> <arg name="point1_z" value="0"/>
+    <arg name="point2_x" value="0"/> <arg name="point2_y" value="0"/> <arg name="point2_z" value="0"/>
+    <arg name="ground_judge" value="0.1"/>
+  </include>
+  <param name="/fast_planner_node/manager/planning_type" value="$(arg planning_type)" type="int"/>
+  <param name="/fast_planner_node/sdf_map/global_sensing" value="$(arg global_sensing)" type="bool"/>
+  <param name="/fast_planner_node/optimization/lambda6" value="$(arg lambda6)" type="double"/>
+  <param name="/fast_planner_node/astar/resolution_astar" value="$(arg resolution_astar)" type="double"/>
+
+  <node if="$(eval planning_type == 0)" pkg="plan_manage" name="traj_server" type="traj_server" output="screen">
+    <remap from="/position_cmd" to="planning/pos_cmd"/>
+    <remap from="/odom_world" to="$(arg odom)"/>
+    <param name="traj_server/time_forward" value="1.5" type="double"/>
+  </node>
+  <node if="$(eval planning_type == 1)" pkg="poly_traj_server" name="poly_traj_server" type="poly_traj_server_node" output="screen">
+    <remap from="/position_cmd" to="planning/pos_cmd"/>
+    <remap from="~odometry" to="$(arg odom)"/>
+    <remap from="~trajectory" to="/planning/polynomial"/>
+  </node>
+
+  <node pkg="waypoint_generator" name="waypoint_generator" type="waypoint_generator" output="screen">
+    <remap from="~odom" to="$(arg odom)"/>
+    <remap from="~goal" to="/move_base_simple/goal"/>
+    <remap from="~traj_start_trigger" to="/traj_start_trigger"/>
+    <param name="waypoint_type" value="manual-lonely-waypoint"/>
+  </node>
+
+  <node pkg="map_generator" name="random_forest" type="random_forest" output="screen">
+    <remap from="~odometry" to="$(arg odom)"/>
+    <param name="init_state_x" value="$(arg init_x)"/>
+    <param name="init_state_y" value="0.0"/>
+    <param name="map/x_size" value="20.0"/>
+    <param name="map/y_size" value="20.0"/>
+    <param name="map/z_size" value="$(arg map_size_z)"/>
+    <param name="map/resolution" value="0.1"/>
+    <param name="map/obs_num" value="$(arg p_num)"/>
+    <param name="map/circle_num" value="0"/>
+    <param name="ObstacleShape/lower_rad" value="0.8"/>
+    <param name="ObstacleShape/upper_rad" value="1.2"/>
+    <param name="ObstacleShape/lower_hei" value="0.8"/>
+    <param name="ObstacleShape/upper_hei" value="1.25"/>
+    <param name="sensing/radius" value="5.0"/>
+  </node>
+
+  <node pkg="poscmd_2_odom" name="drone_poscmd_2_odom" type="poscmd_2_odom" output="screen">
+    <param name="init_x" value="$(arg init_x)"/>
+    <param name="init_y" value="0.0"/>
+    <param name="init_z" value="0.0"/>
+    <remap from="~command" to="/planning/pos_cmd"/>
+    <remap from="~odometry" to="$(arg odom)"/>
+  </node>
+
+  <node unless="$(arg global_sensing)" pkg="local_sensing_node" type="pcl_render_node" name="pcl_render_node" output="screen">
+    <rosparam command="load" file="$(find local_sensing_node)/params/camera.yaml"/>
+    <param name="sensing_horizon" value="8.0"/>
+    <param name="sensing_rate" value="30.0"/>
+    <param name="estimation_rate" value="30.0"/>
+    <param name="map/x_size" value="20.0"/>
+    <param name="map/y_size" value="20.0"/>
+    <param name="map/z_size" value="$(arg map_size_z)"/>
+    <remap from="~global_map" to="/map_generator/global_cloud"/>
+    <remap from="~odometry" to="$(arg odom)"/>
+  </node>
+</launch>
